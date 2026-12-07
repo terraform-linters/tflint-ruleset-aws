@@ -30,6 +30,7 @@ func NewAwsBudgetsBudgetInvalidTimeUnitRule() *AwsBudgetsBudgetInvalidTimeUnitRu
 			"DAILY",
 			"MONTHLY",
 			"QUARTERLY",
+			"WEEKLY",
 		},
 	}
 }
