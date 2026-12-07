@@ -27,8 +27,10 @@ func NewAwsEbsVolumeInvalidTypeRule() *AwsEbsVolumeInvalidTypeRule {
 		enum: []string{
 			"gp2",
 			"gp3",
+			"gp3a",
 			"io1",
 			"io2",
+			"io2a",
 			"sc1",
 			"st1",
 			"standard",

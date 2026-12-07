@@ -27,6 +27,7 @@ func NewAwsVpcIpamPoolInvalidAwsServiceRule() *AwsVpcIpamPoolInvalidAwsServiceRu
 		enum: []string{
 			"ec2",
 			"global-services",
+			"virtual-edge-network",
 		},
 	}
 }
