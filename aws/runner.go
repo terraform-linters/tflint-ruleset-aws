@@ -14,6 +14,8 @@ type Runner struct {
 	tflint.Runner
 	PluginConfig *Config
 	AwsClients   map[string]Client
+
+	resourceTypes map[string]bool
 }
 
 // NewRunner returns a custom AWS runner.
@@ -43,6 +45,33 @@ func NewRunner(runner tflint.Runner, config *Config, cache *clientCache) (*Runne
 		PluginConfig: config,
 		AwsClients:   clients,
 	}, nil
+}
+
+// GetResourceContent returns an empty result without a round trip to the host for a resource
+// type that the module does not declare.
+func (r *Runner) GetResourceContent(name string, inner *hclext.BodySchema, opts *tflint.GetModuleContentOption) (*hclext.BodyContent, error) {
+	if opts == nil || opts.ModuleCtx == tflint.SelfModuleCtxType {
+		if r.resourceTypes == nil {
+			// Unexpanded, so that no expression is evaluated and every declared resource is listed.
+			content, err := r.Runner.GetModuleContent(&hclext.BodySchema{
+				Blocks: []hclext.BlockSchema{
+					{Type: "resource", LabelNames: []string{"type", "name"}, Body: &hclext.BodySchema{}},
+				},
+			}, &tflint.GetModuleContentOption{ExpandMode: tflint.ExpandModeNone})
+			if err != nil {
+				return nil, err
+			}
+			r.resourceTypes = map[string]bool{}
+			for _, resource := range content.Blocks {
+				r.resourceTypes[resource.Labels[0]] = true
+			}
+		}
+		if !r.resourceTypes[name] {
+			return &hclext.BodyContent{Blocks: []*hclext.Block{}}, nil
+		}
+	}
+
+	return r.Runner.GetResourceContent(name, inner, opts)
 }
 
 func (r *Runner) AwsClient(attributes hclext.Attributes) (Client, error) {
