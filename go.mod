@@ -8,8 +8,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/elasticache v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.42.3
 	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
-	github.com/aws/aws-sdk-go-v2/service/iam v1.68.3
-	github.com/aws/aws-sdk-go-v2/service/rds v1.135.1
+	github.com/aws/aws-sdk-go-v2/service/iam v1.70.0
+	github.com/aws/aws-sdk-go-v2/service/rds v1.136.0
 	github.com/aws/smithy-go v1.28.13
 	github.com/dave/dst v0.28.0
 	github.com/google/go-cmp v0.7.0
