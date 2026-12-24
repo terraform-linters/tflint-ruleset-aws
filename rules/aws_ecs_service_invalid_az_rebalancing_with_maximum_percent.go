@@ -6,8 +6,6 @@ import (
 	"github.com/terraform-linters/tflint-plugin-sdk/hclext"
 	"github.com/terraform-linters/tflint-plugin-sdk/tflint"
 	"github.com/terraform-linters/tflint-ruleset-aws/project"
-	"github.com/zclconf/go-cty/cty"
-	"github.com/zclconf/go-cty/cty/convert"
 )
 
 // AwsEcsServiceInvalidAzRebalancingWithMaximumPercentRule checks that deployment_maximum_percent
@@ -85,15 +83,8 @@ func (r *AwsEcsServiceInvalidAzRebalancingWithMaximumPercentRule) Check(runner t
 		}
 
 		lessThanOrEqualTo100 := false
-		err = runner.EvaluateExpr(maximumPercentAttr.Expr, func(val cty.Value) error {
-			if !val.IsKnown() || val.IsNull() {
-				return nil
-			}
-			number, err := convert.Convert(val, cty.Number)
-			if err != nil {
-				return nil
-			}
-			lessThanOrEqualTo100 = number.LessThanOrEqualTo(cty.NumberIntVal(100)).True()
+		err = runner.EvaluateExpr(maximumPercentAttr.Expr, func(percent int) error {
+			lessThanOrEqualTo100 = percent <= 100
 			return nil
 		}, nil)
 		if err != nil {
@@ -138,11 +129,8 @@ func (r *AwsEcsServiceInvalidAzRebalancingWithMaximumPercentRule) attributeEqual
 	}
 
 	equals := false
-	err := runner.EvaluateExpr(attr.Expr, func(val cty.Value) error {
-		if !val.IsKnown() || val.IsNull() || val.Type() != cty.String {
-			return nil
-		}
-		equals = val.AsString() == want
+	err := runner.EvaluateExpr(attr.Expr, func(value string) error {
+		equals = value == want
 		return nil
 	}, nil)
 

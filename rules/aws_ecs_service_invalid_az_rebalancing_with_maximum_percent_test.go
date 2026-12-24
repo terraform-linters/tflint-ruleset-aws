@@ -167,6 +167,36 @@ resource "aws_ecs_service" "foo" {
 }`,
 			Expected: helper.Issues{},
 		},
+		{
+			Name: "maximum percent is sensitive",
+			Content: `
+variable "maximum_percent" {
+  type      = number
+  default   = 100
+  sensitive = true
+}
+
+resource "aws_ecs_service" "foo" {
+  deployment_maximum_percent    = var.maximum_percent
+  availability_zone_rebalancing = "ENABLED"
+}`,
+			Expected: helper.Issues{},
+		},
+		{
+			Name: "rebalancing is sensitive",
+			Content: `
+variable "rebalancing" {
+  type      = string
+  default   = "ENABLED"
+  sensitive = true
+}
+
+resource "aws_ecs_service" "foo" {
+  deployment_maximum_percent    = 100
+  availability_zone_rebalancing = var.rebalancing
+}`,
+			Expected: helper.Issues{},
+		},
 	}
 
 	rule := NewAwsEcsServiceInvalidAzRebalancingWithMaximumPercentRule()
