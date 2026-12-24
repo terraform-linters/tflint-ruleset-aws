@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -24,20 +25,17 @@ type runtimeEntry struct {
 	BlockUpdateDate  *time.Time `json:"block_update_date,omitempty"`
 }
 
+// pages list the runtimes. AWS documents runtimes past their deprecation date
+// separately from the ones it still supports.
+var pages = []string{
+	"https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html",
+	"https://docs.aws.amazon.com/lambda/latest/dg/runtime-support-policy.html",
+}
+
 func main() {
-	resp, err := http.Get("https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html")
-	if err != nil {
-		panic(fmt.Sprintf("fetching Lambda runtimes page: %s", err))
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		panic(fmt.Sprintf("unexpected status %d fetching Lambda runtimes page", resp.StatusCode))
-	}
-
-	entries := parseRuntimes(html.NewTokenizer(resp.Body))
-	if len(entries) == 0 {
-		panic("no runtimes found on page")
+	entries := map[string]runtimeEntry{}
+	for _, page := range pages {
+		maps.Copy(entries, fetchRuntimes(page))
 	}
 
 	data, err := json.MarshalIndent(output{
@@ -53,6 +51,26 @@ func main() {
 	}
 
 	fmt.Printf("Wrote %d runtimes to deprecated_runtimes.json\n", len(entries))
+}
+
+// fetchRuntimes reads the runtimes listed on a page. A page without any means
+// AWS moved its table, so it panics rather than dropping those runtimes.
+func fetchRuntimes(url string) map[string]runtimeEntry {
+	resp, err := http.Get(url)
+	if err != nil {
+		panic(fmt.Sprintf("fetching %s: %s", url, err))
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		panic(fmt.Sprintf("unexpected status %d fetching %s", resp.StatusCode, url))
+	}
+
+	entries := parseRuntimes(html.NewTokenizer(resp.Body))
+	if len(entries) == 0 {
+		panic(fmt.Sprintf("no runtimes found on %s", url))
+	}
+	return entries
 }
 
 func parseRuntimes(z *html.Tokenizer) map[string]runtimeEntry {
