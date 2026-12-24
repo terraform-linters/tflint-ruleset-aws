@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-10-23T15:11:33.618846957Z",
+  "updated_at": "2026-12-24T04:40:37.801008082Z",
   "runtimes": {
     "dotnet10": {
       "end_of_support_date": "2028-11-14T00:00:00Z",
@@ -131,7 +131,7 @@
       "block_update_date": "2027-08-31T00:00:00Z"
     },
     "nodejs22.x": {
-      "end_of_support_date": "2027-04-30T00:00:00Z",
+      "end_of_support_date": "2027-05-30T00:00:00Z",
       "block_create_date": "2027-07-29T00:00:00Z",
       "block_update_date": "2027-08-31T00:00:00Z"
     },
@@ -139,6 +139,11 @@
       "end_of_support_date": "2028-04-30T00:00:00Z",
       "block_create_date": "2028-06-01T00:00:00Z",
       "block_update_date": "2028-07-01T00:00:00Z"
+    },
+    "nodejs26.x": {
+      "end_of_support_date": "2029-04-30T00:00:00Z",
+      "block_create_date": "2029-06-01T00:00:00Z",
+      "block_update_date": "2029-07-01T00:00:00Z"
     },
     "nodejs4.3": {
       "end_of_support_date": "2020-03-05T00:00:00Z",
@@ -201,6 +206,11 @@
       "block_update_date": "2029-08-31T00:00:00Z"
     },
     "python3.14": {
+      "end_of_support_date": "2029-06-30T00:00:00Z",
+      "block_create_date": "2029-07-31T00:00:00Z",
+      "block_update_date": "2029-08-31T00:00:00Z"
+    },
+    "python3.15": {
       "end_of_support_date": "2029-06-30T00:00:00Z",
       "block_create_date": "2029-07-31T00:00:00Z",
       "block_update_date": "2029-08-31T00:00:00Z"
