@@ -63,6 +63,7 @@ func NewAwsRoute53HealthCheckInvalidCloudwatchAlarmRegionRule() *AwsRoute53Healt
 			"me-south-1",
 			"mx-central-1",
 			"sa-east-1",
+			"sa-west-1",
 			"us-east-1",
 			"us-east-2",
 			"us-gov-east-1",
