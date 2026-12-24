@@ -49,6 +49,7 @@ These rules warn of possible errors that can occur at `terraform apply`. Rules m
 |aws_s3_bucket_invalid_acl|Disallow invalid ACL rule for S3 bucket||✔|
 |[aws_security_group_invalid_protocol](aws_security_group_invalid_protocol.md)|Disallow using invalid protocol||✔|
 |[aws_security_group_rule_invalid_protocol](aws_security_group_rule_invalid_protocol.md)|Disallow using invalid protocol||✔|
+|[aws_securityhub_automation_rule_invalid_note_text](aws_securityhub_automation_rule_invalid_note_text.md)|Disallow Security Hub automation rule note texts longer than 512 characters||✔|
 
 ### Best Practices/Naming Conventions
 
