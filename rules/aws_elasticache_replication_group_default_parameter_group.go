@@ -32,7 +32,7 @@ func (r *AwsElastiCacheReplicationGroupDefaultParameterGroupRule) Name() string 
 
 // Enabled returns whether the rule is enabled by default
 func (r *AwsElastiCacheReplicationGroupDefaultParameterGroupRule) Enabled() bool {
-	return true
+	return false
 }
 
 // Severity returns the rule severity
