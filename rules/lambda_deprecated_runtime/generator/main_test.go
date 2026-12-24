@@ -4,6 +4,8 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -273,5 +275,101 @@ func TestParseRuntimes(t *testing.T) {
 		if got := formatEntry(entry); got != want {
 			t.Errorf("%s: expected %s, got %s", identifier, want, got)
 		}
+	}
+}
+
+// The support policy page describes the runtime lifecycle in tables of its own
+// before the one listing deprecated runtimes.
+const supportPolicyPage = `
+<html><body>
+<table>
+  <thead><tr><th>Runtime lifecycle phase</th><th>When</th><th>What</th></tr></thead>
+  <tr>
+    <td><p>Deprecation</p></td>
+    <td><p>Deprecation date</p></td>
+    <td><ul><li><p>Lambda no longer applies security patches.</p></li></ul></td>
+  </tr>
+</table>
+<table>
+  <thead><tr>
+    <th>Name</th><th>Identifier</th><th>Operating system</th>
+    <th>Deprecation date</th><th>Block function create</th><th>Block function update</th>
+  </tr></thead>
+  <tr>
+    <td tabindex="-1">
+      <p>Python 2.7</p>
+    </td>
+    <td tabindex="-1">
+      <code class="code">python2.7</code>
+    </td>
+    <td tabindex="-1">
+      <p>Amazon Linux</p>
+    </td>
+    <td tabindex="-1">
+      <p>            Jul 15, 2021
+        </p>
+    </td>
+    <td tabindex="-1">
+      <p>            Jul 15, 2021
+        </p>
+    </td>
+    <td tabindex="-1">
+      <p>            May 30, 2022
+        </p>
+    </td>
+  </tr>
+</table>
+</body></html>
+`
+
+func TestFetchRuntimes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, supportPolicyPage)
+	}))
+	defer server.Close()
+
+	entries := fetchRuntimes(server.URL)
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 runtime, got %d: %v", len(entries), entries)
+	}
+	if got, want := formatEntry(entries["python2.7"]), "eos=2021-07-15 create=2021-07-15 update=2022-05-30"; got != want {
+		t.Errorf("expected %s, got %s", want, got)
+	}
+}
+
+// A page that lists no runtimes means AWS moved the table. Panicking fails the
+// scheduled maintenance job instead of dropping the runtimes the page listed.
+func TestFetchRuntimesUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{
+			name:   "no runtimes",
+			status: http.StatusOK,
+			body:   "<html><body><p>This page has moved.</p></body></html>",
+		},
+		{
+			name:   "unexpected status",
+			status: http.StatusNotFound,
+			body:   supportPolicyPage,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			}))
+			defer server.Close()
+
+			defer func() {
+				if recover() == nil {
+					t.Error("expected panic")
+				}
+			}()
+
+			fetchRuntimes(server.URL)
+		})
 	}
 }
