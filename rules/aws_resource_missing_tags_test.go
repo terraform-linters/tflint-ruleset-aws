@@ -536,6 +536,54 @@ rule "aws_resource_missing_tags" {
 			Expected: helper.Issues{},
 		},
 		{
+			Name: "Resources are skipped when their provider's default tags are unknown",
+			Content: `variable "default_tags" {
+  type = map(string)
+}
+
+provider "aws" {
+  default_tags {
+    tags = var.default_tags
+  }
+}
+
+provider "aws" {
+  alias = "foo"
+}
+
+resource "aws_s3_bucket" "a" {
+  bucket = "a"
+}
+
+resource "aws_s3_bucket" "b" {
+  bucket = "b"
+  tags = {
+    Name = "b"
+  }
+}
+
+resource "aws_s3_bucket" "c" {
+  provider = aws.foo
+  bucket = "c"
+}`,
+			Config: `
+rule "aws_resource_missing_tags" {
+  enabled = true
+  tags = ["Owner"]
+}`,
+			Expected: helper.Issues{
+				{
+					Rule:    NewAwsResourceMissingTagsRule(),
+					Message: "The resource is missing the following tags: \"Owner\".",
+					Range: hcl.Range{
+						Filename: "module.tf",
+						Start:    hcl.Pos{Line: 26, Column: 1},
+						End:      hcl.Pos{Line: 26, Column: 29},
+					},
+				},
+			},
+		},
+		{
 			Name: "Not wholly known tags as value maps should work as long as each key is statically defined",
 			Content: `variable "owner" {
   type = string
