@@ -4,14 +4,13 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/pricelist"
 	"golang.org/x/net/html"
 )
@@ -41,6 +40,7 @@ const (
 )
 
 type nodeTypes struct {
+	genutils.Timestamp
 	NodeTypes                   []string `json:"node_types"`
 	PreviousGenerationNodeTypes []string `json:"previous_generation_node_types"`
 }
@@ -67,24 +67,16 @@ func main() {
 	maps.Copy(current, previous)
 
 	types := nodeTypes{
+		Timestamp:                   genutils.Now(),
 		NodeTypes:                   slices.Sorted(maps.Keys(current)),
 		PreviousGenerationNodeTypes: slices.Sorted(maps.Keys(previous)),
 	}
 
-	committed, err := committedNodeTypes()
-	if err != nil {
-		panic(fmt.Sprintf("reading %s: %s", output, err))
-	}
+	committed := genutils.ReadJSON[nodeTypes](output)
 	mustRetain(committed.NodeTypes, current, "node types")
 	mustRetain(committed.PreviousGenerationNodeTypes, previous, "previous generation node types")
 
-	data, err := json.MarshalIndent(types, "", "  ")
-	if err != nil {
-		panic(fmt.Sprintf("marshaling JSON: %s", err))
-	}
-	if err := os.WriteFile(output, append(data, '\n'), 0644); err != nil {
-		panic(fmt.Sprintf("writing JSON: %s", err))
-	}
+	genutils.WriteJSON(output, types)
 
 	fmt.Printf(
 		"Wrote %d node types, %d of them previous generation, to %s\n",
@@ -98,23 +90,6 @@ func mustFind(types map[string]bool, source, name string) {
 	}
 }
 
-// committedNodeTypes reads the previous run's output, or nothing on the first
-// run and whenever someone deletes the file to regenerate from scratch.
-func committedNodeTypes() (nodeTypes, error) {
-	raw, err := os.ReadFile(output)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nodeTypes{}, nil
-	}
-	if err != nil {
-		return nodeTypes{}, err
-	}
-
-	var committed nodeTypes
-	err = json.Unmarshal(raw, &committed)
-
-	return committed, err
-}
-
 // mustRetain fails on a node type an earlier run wrote that this one did not
 // find. Both sources only grow: AWS deletes a retired node type from the offer
 // rather than unpublishing it, and it names the retired ones in prose forever.
@@ -122,14 +97,7 @@ func committedNodeTypes() (nodeTypes, error) {
 // rather than narrowing what the rules accept. Delete the file to rebuild from
 // nothing after AWS genuinely withdraws a node type.
 func mustRetain(committed []string, generated map[string]bool, name string) {
-	var missing []string
-	for _, nodeType := range committed {
-		if !generated[nodeType] {
-			missing = append(missing, nodeType)
-		}
-	}
-
-	if len(missing) > 0 {
+	if missing := genutils.Missing(committed, generated); len(missing) > 0 {
 		panic(fmt.Sprintf("%s in %s that the sources no longer list: %s", name, output, strings.Join(missing, ", ")))
 	}
 }

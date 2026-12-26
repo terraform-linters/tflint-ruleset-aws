@@ -3,13 +3,12 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/pricelist"
 )
 
@@ -29,6 +28,7 @@ const (
 )
 
 type instanceClasses struct {
+	genutils.Timestamp
 	InstanceClasses           []string `json:"instance_classes"`
 	PreviousGenerationClasses []string `json:"previous_generation_classes"`
 }
@@ -48,13 +48,7 @@ func main() {
 		panic("found no previous generation classes")
 	}
 
-	data, err := json.MarshalIndent(classes, "", "  ")
-	if err != nil {
-		panic(fmt.Sprintf("marshaling JSON: %s", err))
-	}
-	if err := os.WriteFile("instance_classes.json", append(data, '\n'), 0644); err != nil {
-		panic(fmt.Sprintf("writing JSON: %s", err))
-	}
+	genutils.WriteJSON("instance_classes.json", classes)
 
 	fmt.Printf(
 		"Wrote %d instance classes, %d of them previous generation, to instance_classes.json\n",
@@ -83,6 +77,7 @@ func readInstanceClasses() (instanceClasses, error) {
 	}
 
 	return instanceClasses{
+		Timestamp:                 genutils.Now(),
 		InstanceClasses:           slices.Sorted(maps.Keys(classes)),
 		PreviousGenerationClasses: slices.Sorted(maps.Keys(previous)),
 	}, nil

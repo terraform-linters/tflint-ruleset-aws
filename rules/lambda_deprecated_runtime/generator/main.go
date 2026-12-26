@@ -3,20 +3,18 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 	"golang.org/x/net/html"
 )
 
 type output struct {
-	UpdatedAt time.Time               `json:"updated_at"`
-	Runtimes  map[string]runtimeEntry `json:"runtimes"`
+	genutils.Timestamp
+	Runtimes map[string]runtimeEntry `json:"runtimes"`
 }
 
 type runtimeEntry struct {
@@ -38,17 +36,10 @@ func main() {
 		maps.Copy(entries, fetchRuntimes(page))
 	}
 
-	data, err := json.MarshalIndent(output{
-		UpdatedAt: time.Now().UTC(),
+	genutils.WriteJSON("deprecated_runtimes.json", output{
+		Timestamp: genutils.Now(),
 		Runtimes:  entries,
-	}, "", "  ")
-	if err != nil {
-		panic(fmt.Sprintf("marshaling JSON: %s", err))
-	}
-
-	if err := os.WriteFile("deprecated_runtimes.json", append(data, '\n'), 0644); err != nil {
-		panic(fmt.Sprintf("writing JSON: %s", err))
-	}
+	})
 
 	fmt.Printf("Wrote %d runtimes to deprecated_runtimes.json\n", len(entries))
 }
@@ -56,17 +47,10 @@ func main() {
 // fetchRuntimes reads the runtimes listed on a page. A page without any means
 // AWS moved its table, so it panics rather than dropping those runtimes.
 func fetchRuntimes(url string) map[string]runtimeEntry {
-	resp, err := http.Get(url)
-	if err != nil {
-		panic(fmt.Sprintf("fetching %s: %s", url, err))
-	}
-	defer resp.Body.Close()
+	body := genutils.Fetch(url)
+	defer body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		panic(fmt.Sprintf("unexpected status %d fetching %s", resp.StatusCode, url))
-	}
-
-	entries := parseRuntimes(html.NewTokenizer(resp.Body))
+	entries := parseRuntimes(html.NewTokenizer(body))
 	if len(entries) == 0 {
 		panic(fmt.Sprintf("no runtimes found on %s", url))
 	}

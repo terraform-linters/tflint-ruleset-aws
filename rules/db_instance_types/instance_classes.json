@@ -1,4 +1,5 @@
 {
+  "updated_at": "2026-12-26T02:53:00.696426Z",
   "instance_classes": [
     "db.c6gd.12xlarge",
     "db.c6gd.16xlarge",
