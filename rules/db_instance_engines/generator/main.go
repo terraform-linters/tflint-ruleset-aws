@@ -40,7 +40,7 @@ type instanceEngines struct {
 }
 
 func main() {
-	genutils.Main("engines.json", generate)
+	genutils.Main(genutils.JSON("engines.json", generate))
 }
 
 func generate(committed instanceEngines) (instanceEngines, error) {
