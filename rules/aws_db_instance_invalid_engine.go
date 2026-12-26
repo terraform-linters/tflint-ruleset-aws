@@ -6,6 +6,7 @@ import (
 	"github.com/terraform-linters/tflint-plugin-sdk/hclext"
 	"github.com/terraform-linters/tflint-plugin-sdk/tflint"
 	"github.com/terraform-linters/tflint-ruleset-aws/project"
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/db_instance_engines"
 )
 
 // AwsDBInstanceInvalidEngineRule checks whether "aws_db_instance" has invalid engine.
@@ -14,7 +15,6 @@ type AwsDBInstanceInvalidEngineRule struct {
 
 	resource      string
 	attributeName string
-	engines       map[string]bool
 }
 
 // NewAwsDBInstanceInvalidEngineRule returns new rule with default attributes
@@ -22,38 +22,6 @@ func NewAwsDBInstanceInvalidEngineRule() *AwsDBInstanceInvalidEngineRule {
 	return &AwsDBInstanceInvalidEngineRule{
 		resource:      "aws_db_instance",
 		attributeName: "engine",
-		engines: map[string]bool{
-			// https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBInstance.html#API_CreateDBInstance_RequestParameters
-			"aurora":                true,
-			"aurora-mysql":          true,
-			"aurora-postgresql":     true,
-			"mariadb":               true,
-			"mysql":                 true,
-			"oracle-ee":             true,
-			"oracle-ee-cdb":         true,
-			"custom-oracle-ee":      true,
-			"custom-oracle-ee-cdb":  true,
-			"oracle-se2":            true,
-			"oracle-se2-cdb":        true,
-			"custom-oracle-se2":     true,
-			"custom-oracle-se2-cdb": true,
-			"oracle-se1":            true,
-			"oracle-se":             true,
-			"postgres":              true,
-			"sqlserver-ee":          true,
-			"sqlserver-se":          true,
-			"sqlserver-ex":          true,
-			"sqlserver-web":         true,
-			"sqlserver-dev-ee":		 true,
-			"sqlserver-dev-se":		 true,
-			"custom-sqlserver-ee":   true,
-			"custom-sqlserver-se":   true,
-			"custom-sqlserver-web":  true,
-			"custom-sqlserver-dev":  true,
-			"db2-ae":                true,
-			"db2-ce":                true,
-			"db2-se":                true,
-		},
 	}
 }
 
@@ -93,7 +61,7 @@ func (r *AwsDBInstanceInvalidEngineRule) Check(runner tflint.Runner) error {
 		}
 
 		err := runner.EvaluateExpr(attribute.Expr, func(engine string) error {
-			if !r.engines[engine] {
+			if !db_instance_engines.Valid(engine) {
 				runner.EmitIssue(
 					r,
 					fmt.Sprintf("\"%s\" is invalid engine.", engine),
