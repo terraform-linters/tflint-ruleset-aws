@@ -3,13 +3,13 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/pricelist"
 )
 
@@ -29,40 +29,16 @@ const (
 )
 
 type instanceClasses struct {
+	genutils.Timestamp
 	InstanceClasses           []string `json:"instance_classes"`
 	PreviousGenerationClasses []string `json:"previous_generation_classes"`
 }
 
 func main() {
-	classes, err := readInstanceClasses()
-	if err != nil {
-		panic(fmt.Sprintf("reading instance classes: %s", err))
-	}
-	if len(classes.InstanceClasses) < minInstanceClasses {
-		panic(fmt.Sprintf(
-			"found only %d instance classes, expected at least %d",
-			len(classes.InstanceClasses), minInstanceClasses,
-		))
-	}
-	if len(classes.PreviousGenerationClasses) == 0 {
-		panic("found no previous generation classes")
-	}
-
-	data, err := json.MarshalIndent(classes, "", "  ")
-	if err != nil {
-		panic(fmt.Sprintf("marshaling JSON: %s", err))
-	}
-	if err := os.WriteFile("instance_classes.json", append(data, '\n'), 0644); err != nil {
-		panic(fmt.Sprintf("writing JSON: %s", err))
-	}
-
-	fmt.Printf(
-		"Wrote %d instance classes, %d of them previous generation, to instance_classes.json\n",
-		len(classes.InstanceClasses), len(classes.PreviousGenerationClasses),
-	)
+	genutils.Main("instance_classes.json", generate)
 }
 
-func readInstanceClasses() (instanceClasses, error) {
+func generate(instanceClasses) (instanceClasses, error) {
 	products, err := pricelist.Distinct(pricelist.RDS, instanceTypeColumn, generationColumn)
 	if err != nil {
 		return instanceClasses{}, err
@@ -82,7 +58,18 @@ func readInstanceClasses() (instanceClasses, error) {
 		}
 	}
 
+	if len(classes) < minInstanceClasses {
+		return instanceClasses{}, fmt.Errorf(
+			"found only %d instance classes, expected at least %d",
+			len(classes), minInstanceClasses,
+		)
+	}
+	if len(previous) == 0 {
+		return instanceClasses{}, errors.New("found no previous generation classes")
+	}
+
 	return instanceClasses{
+		Timestamp:                 genutils.Now(),
 		InstanceClasses:           slices.Sorted(maps.Keys(classes)),
 		PreviousGenerationClasses: slices.Sorted(maps.Keys(previous)),
 	}, nil

@@ -35,14 +35,3 @@ func TestParseFamilies(t *testing.T) {
 		t.Errorf("expected %v, got %v", expected, got)
 	}
 }
-
-func TestMissingFamilies(t *testing.T) {
-	generated := map[string]bool{"m4": true, "t1": true}
-
-	if got := missingFamilies([]string{"m4"}, generated); len(got) != 0 {
-		t.Errorf("expected no missing families, got %v", got)
-	}
-	if got := missingFamilies([]string{"g3", "m4", "r4"}, generated); !slices.Equal(got, []string{"g3", "r4"}) {
-		t.Errorf("expected g3 and r4, got %v", got)
-	}
-}

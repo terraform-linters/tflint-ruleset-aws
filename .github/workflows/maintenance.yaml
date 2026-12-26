@@ -29,6 +29,12 @@ jobs:
           cd ../..
           git submodule update --remote
           go generate ./...
+      # A clean tree opens no pull request and closes one that is already open.
+      - name: Discard timestamp-only changes
+        run: |
+          if git diff --quiet --ignore-matching-lines='^ *"updated_at":'; then
+            git restore .
+          fi
       - uses: peter-evans/create-pull-request@v8.1.4
         with:
           commit-message: |
