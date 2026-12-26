@@ -39,6 +39,58 @@ resource "aws_instance" "web" {
 }`,
 			Expected: helper.Issues{},
 		},
+		{
+			Name: "m4.large is previous type",
+			Content: `
+resource "aws_instance" "web" {
+    instance_type = "m4.large"
+}`,
+			Expected: helper.Issues{
+				{
+					Rule:    NewAwsInstancePreviousTypeRule(),
+					Message: "\"m4.large\" is previous generation instance type.",
+					Range: hcl.Range{
+						Filename: "resource.tf",
+						Start:    hcl.Pos{Line: 3, Column: 21},
+						End:      hcl.Pos{Line: 3, Column: 31},
+					},
+				},
+			},
+		},
+		{
+			Name: "p3dn.24xlarge is previous type",
+			Content: `
+resource "aws_instance" "web" {
+    instance_type = "p3dn.24xlarge"
+}`,
+			Expected: helper.Issues{
+				{
+					Rule:    NewAwsInstancePreviousTypeRule(),
+					Message: "\"p3dn.24xlarge\" is previous generation instance type.",
+					Range: hcl.Range{
+						Filename: "resource.tf",
+						Start:    hcl.Pos{Line: 3, Column: 21},
+						End:      hcl.Pos{Line: 3, Column: 36},
+					},
+				},
+			},
+		},
+		{
+			Name: "p3.2xlarge is not previous type",
+			Content: `
+resource "aws_instance" "web" {
+    instance_type = "p3.2xlarge"
+}`,
+			Expected: helper.Issues{},
+		},
+		{
+			Name: "g3s.xlarge is not previous type",
+			Content: `
+resource "aws_instance" "web" {
+    instance_type = "g3s.xlarge"
+}`,
+			Expected: helper.Issues{},
+		},
 	}
 
 	rule := NewAwsInstancePreviousTypeRule()

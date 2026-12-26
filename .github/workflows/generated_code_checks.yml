@@ -24,7 +24,7 @@ jobs:
       # non-deterministic and dependent on network access.
       # Running several times catches generators that leak map iteration order.
       run: |
-        packages=$(go list ./... | grep -vE 'lambda_deprecated_runtime|db_instance_types|elasticache_node_types')
+        packages=$(go list ./... | grep -vE 'lambda_deprecated_runtime|db_instance_types|elasticache_node_types|ec2_instance_families')
         for i in 1 2 3 4 5; do
           go generate $packages
           git diff --exit-code

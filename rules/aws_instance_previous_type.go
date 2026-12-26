@@ -2,20 +2,19 @@ package rules
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/terraform-linters/tflint-plugin-sdk/hclext"
 	"github.com/terraform-linters/tflint-plugin-sdk/tflint"
 	"github.com/terraform-linters/tflint-ruleset-aws/project"
+	"github.com/terraform-linters/tflint-ruleset-aws/rules/ec2_instance_families"
 )
 
 // AwsInstancePreviousTypeRule checks whether the resource uses previous generation instance type
 type AwsInstancePreviousTypeRule struct {
 	tflint.DefaultRule
 
-	resourceType          string
-	attributeName         string
-	previousInstanceTypes map[string]bool
+	resourceType  string
+	attributeName string
 }
 
 // NewAwsInstancePreviousTypeRule returns new rule with default attributes
@@ -23,23 +22,6 @@ func NewAwsInstancePreviousTypeRule() *AwsInstancePreviousTypeRule {
 	return &AwsInstancePreviousTypeRule{
 		resourceType:  "aws_instance",
 		attributeName: "instance_type",
-		previousInstanceTypes: map[string]bool{
-			"c1":  true,
-			"c2":  true,
-			"c3":  true,
-			"cc2": true,
-			"cg1": true,
-			"cr1": true,
-			"g2":  true,
-			"hi1": true,
-			"hs1": true,
-			"i2":  true,
-			"m1":  true,
-			"m2":  true,
-			"m3":  true,
-			"r3":  true,
-			"t1":  true,
-		},
 	}
 }
 
@@ -79,7 +61,7 @@ func (r *AwsInstancePreviousTypeRule) Check(runner tflint.Runner) error {
 		}
 
 		err := runner.EvaluateExpr(attribute.Expr, func(instanceType string) error {
-			if r.previousInstanceTypes[strings.Split(instanceType, ".")[0]] {
+			if ec2_instance_families.PreviousGeneration(instanceType) {
 				runner.EmitIssue(
 					r,
 					fmt.Sprintf("\"%s\" is previous generation instance type.", instanceType),
