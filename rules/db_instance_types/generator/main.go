@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -34,29 +35,10 @@ type instanceClasses struct {
 }
 
 func main() {
-	classes, err := readInstanceClasses()
-	if err != nil {
-		panic(fmt.Sprintf("reading instance classes: %s", err))
-	}
-	if len(classes.InstanceClasses) < minInstanceClasses {
-		panic(fmt.Sprintf(
-			"found only %d instance classes, expected at least %d",
-			len(classes.InstanceClasses), minInstanceClasses,
-		))
-	}
-	if len(classes.PreviousGenerationClasses) == 0 {
-		panic("found no previous generation classes")
-	}
-
-	genutils.WriteJSON("instance_classes.json", classes)
-
-	fmt.Printf(
-		"Wrote %d instance classes, %d of them previous generation, to instance_classes.json\n",
-		len(classes.InstanceClasses), len(classes.PreviousGenerationClasses),
-	)
+	genutils.Main("instance_classes.json", generate)
 }
 
-func readInstanceClasses() (instanceClasses, error) {
+func generate(instanceClasses) (instanceClasses, error) {
 	products, err := pricelist.Distinct(pricelist.RDS, instanceTypeColumn, generationColumn)
 	if err != nil {
 		return instanceClasses{}, err
@@ -74,6 +56,16 @@ func readInstanceClasses() (instanceClasses, error) {
 		if product.Get(generationColumn) == previousGeneration {
 			previous[instanceClass] = true
 		}
+	}
+
+	if len(classes) < minInstanceClasses {
+		return instanceClasses{}, fmt.Errorf(
+			"found only %d instance classes, expected at least %d",
+			len(classes), minInstanceClasses,
+		)
+	}
+	if len(previous) == 0 {
+		return instanceClasses{}, errors.New("found no previous generation classes")
 	}
 
 	return instanceClasses{

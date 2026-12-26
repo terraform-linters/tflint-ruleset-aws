@@ -3,7 +3,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"strings"
 	"time"
@@ -31,33 +33,42 @@ var pages = []string{
 }
 
 func main() {
+	genutils.Main("deprecated_runtimes.json", generate)
+}
+
+func generate(output) (output, error) {
 	entries := map[string]runtimeEntry{}
 	for _, page := range pages {
-		maps.Copy(entries, fetchRuntimes(page))
+		runtimes, err := fetchRuntimes(page)
+		if err != nil {
+			return output{}, err
+		}
+		maps.Copy(entries, runtimes)
 	}
 
-	genutils.WriteJSON("deprecated_runtimes.json", output{
-		Timestamp: genutils.Now(),
-		Runtimes:  entries,
-	})
-
-	fmt.Printf("Wrote %d runtimes to deprecated_runtimes.json\n", len(entries))
+	return output{Timestamp: genutils.Now(), Runtimes: entries}, nil
 }
 
 // fetchRuntimes reads the runtimes listed on a page. A page without any means
-// AWS moved its table, so it panics rather than dropping those runtimes.
-func fetchRuntimes(url string) map[string]runtimeEntry {
-	body := genutils.Fetch(url)
+// AWS moved its table, so it fails rather than dropping those runtimes.
+func fetchRuntimes(url string) (map[string]runtimeEntry, error) {
+	body, err := genutils.Fetch(url)
+	if err != nil {
+		return nil, err
+	}
 	defer body.Close()
 
-	entries := parseRuntimes(html.NewTokenizer(body))
-	if len(entries) == 0 {
-		panic(fmt.Sprintf("no runtimes found on %s", url))
+	entries, err := parseRuntimes(html.NewTokenizer(body))
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", url, err)
 	}
-	return entries
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("no runtimes found on %s", url)
+	}
+	return entries, nil
 }
 
-func parseRuntimes(z *html.Tokenizer) map[string]runtimeEntry {
+func parseRuntimes(z *html.Tokenizer) (map[string]runtimeEntry, error) {
 	entries := map[string]runtimeEntry{}
 	var buf strings.Builder
 	var cells []string
@@ -72,7 +83,10 @@ func parseRuntimes(z *html.Tokenizer) map[string]runtimeEntry {
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
-			return entries
+			if err := z.Err(); !errors.Is(err, io.EOF) {
+				return nil, err
+			}
+			return entries, nil
 		case html.StartTagToken:
 			tn, _ := z.TagName()
 			switch string(tn) {
@@ -95,7 +109,11 @@ func parseRuntimes(z *html.Tokenizer) map[string]runtimeEntry {
 				state = inTable
 			case "tr":
 				if !isHeader {
-					if id, entry, ok := parseRow(cells); ok {
+					id, entry, ok, err := parseRow(cells)
+					if err != nil {
+						return nil, err
+					}
+					if ok {
 						entries[id] = entry
 					}
 				}
@@ -110,29 +128,34 @@ func parseRuntimes(z *html.Tokenizer) map[string]runtimeEntry {
 	}
 }
 
-func parseRow(cells []string) (string, runtimeEntry, bool) {
+func parseRow(cells []string) (string, runtimeEntry, bool, error) {
 	if len(cells) < 6 {
-		return "", runtimeEntry{}, false
+		return "", runtimeEntry{}, false, nil
 	}
 
 	identifier := cells[1]
 	if !isRuntimeIdentifier(identifier) {
-		return "", runtimeEntry{}, false
+		return "", runtimeEntry{}, false, nil
 	}
 
+	// The whole schedule is keyed on this column, so an unrecognized value is an
+	// error rather than a silently dropped runtime.
+	endOfSupport, scheduled, err := parseDateCell(cells[3])
+	if err != nil {
+		return "", runtimeEntry{}, false, fmt.Errorf("deprecation date of %s: %w", identifier, err)
+	}
 	// A runtime AWS has not scheduled for deprecation has no lifecycle to
 	// record. Emitting it with a zero end of support date would report every
 	// function using the runtime as having reached end of support.
-	endOfSupport, scheduled := parseDeprecationDate(cells[3])
 	if !scheduled {
-		return "", runtimeEntry{}, false
+		return "", runtimeEntry{}, false, nil
 	}
 
 	return identifier, runtimeEntry{
 		EndOfSupportDate: endOfSupport,
 		BlockCreateDate:  parseBlockDate(cells[4]),
 		BlockUpdateDate:  parseBlockDate(cells[5]),
-	}, true
+	}, true, nil
 }
 
 func isRuntimeIdentifier(s string) bool {
@@ -159,16 +182,6 @@ func parseDateCell(s string) (time.Time, bool, error) {
 		return time.Time{}, false, err
 	}
 	return t, true, nil
-}
-
-// parseDeprecationDate parses the column the whole schedule is keyed on, so an
-// unrecognized value panics rather than silently dropping the runtime.
-func parseDeprecationDate(s string) (time.Time, bool) {
-	date, scheduled, err := parseDateCell(s)
-	if err != nil {
-		panic(fmt.Sprintf("parsing deprecation date %q: %s", s, err))
-	}
-	return date, scheduled
 }
 
 // parseBlockDate parses one of the optional block columns. An unrecognized

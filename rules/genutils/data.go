@@ -23,47 +23,52 @@ func Now() Timestamp {
 	return Timestamp{UpdatedAt: time.Now().UTC()}
 }
 
+// Main is the main function of a generator that writes remote data to path as
+// JSON. It passes generate the data that is committed there, or a zero value if
+// there is none. It prints an error and exits without writing the file.
+func Main[T any](path string, generate func(committed T) (T, error)) {
+	if err := run(path, generate); err != nil {
+		fmt.Fprintf(os.Stderr, "generating %s: %s\n", path, err)
+		os.Exit(1)
+	}
+	fmt.Printf("Wrote %s\n", path)
+}
+
+func run[T any](path string, generate func(committed T) (T, error)) error {
+	var committed T
+	src, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(src, &committed)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("reading committed data: %w", err)
+	}
+
+	data, err := generate(committed)
+	if err != nil {
+		return err
+	}
+
+	src, err = json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, append(src, '\n'), 0644)
+}
+
 // Fetch returns the body of the page at url, which the caller closes.
-func Fetch(url string) io.ReadCloser {
+func Fetch(url string) (io.ReadCloser, error) {
 	resp, err := http.Get(url)
 	if err != nil {
-		panic(fmt.Sprintf("fetching %s: %s", url, err))
+		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		panic(fmt.Sprintf("unexpected status %d fetching %s", resp.StatusCode, url))
+		return nil, fmt.Errorf("fetching %s: unexpected status %d", url, resp.StatusCode)
 	}
 
-	return resp.Body
-}
-
-// ReadJSON reads the output of a generator's previous run, or returns a zero
-// value if there is none.
-func ReadJSON[T any](path string) T {
-	var data T
-	src, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return data
-	}
-	if err != nil {
-		panic(err)
-	}
-	if err := json.Unmarshal(src, &data); err != nil {
-		panic(fmt.Sprintf("reading %s: %s", path, err))
-	}
-
-	return data
-}
-
-// WriteJSON writes a generator's output.
-func WriteJSON(path string, data any) {
-	src, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		panic(fmt.Sprintf("marshaling %s: %s", path, err))
-	}
-	if err := os.WriteFile(path, append(src, '\n'), 0644); err != nil {
-		panic(err)
-	}
+	return resp.Body, nil
 }
 
 // Missing returns the committed values that this run did not generate.

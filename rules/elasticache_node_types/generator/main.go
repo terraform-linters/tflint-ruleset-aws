@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -21,8 +22,6 @@ const (
 	// nodeTypePrefix separates node types from the other products the offer
 	// prices, such as serverless capacity and backup storage.
 	nodeTypePrefix = "cache."
-
-	output = "node_types.json"
 
 	// apiModel holds the ElastiCache API model. The api-models-aws submodule
 	// sits under rules/models, which generates the pattern rules from it.
@@ -46,19 +45,27 @@ type nodeTypes struct {
 }
 
 func main() {
+	genutils.Main("node_types.json", generate)
+}
+
+func generate(committed nodeTypes) (nodeTypes, error) {
 	current, err := currentNodeTypes()
 	if err != nil {
-		panic(fmt.Sprintf("reading the price list: %s", err))
+		return nodeTypes{}, fmt.Errorf("reading the price list: %w", err)
 	}
 	previous, err := previousGenerationNodeTypes()
 	if err != nil {
-		panic(fmt.Sprintf("reading the API model: %s", err))
+		return nodeTypes{}, fmt.Errorf("reading the API model: %w", err)
 	}
 
-	// mustRetain compares against the last run and so passes vacuously on the
+	// checkRetained compares against the last run and so passes vacuously on the
 	// first one, which is the only run these guard.
-	mustFind(current, "the price list", "node types")
-	mustFind(previous, "the API model", "previous generation node types")
+	if len(current) == 0 {
+		return nodeTypes{}, errors.New("the price list listed no node types")
+	}
+	if len(previous) == 0 {
+		return nodeTypes{}, errors.New("the API model listed no previous generation node types")
+	}
 
 	// Each source answers only what it knows. The price list carries every node
 	// type AWS currently sells but drops retired ones outright rather than
@@ -66,40 +73,32 @@ func main() {
 	// price list by whole families.
 	maps.Copy(current, previous)
 
-	types := nodeTypes{
+	if err := checkRetained(committed.NodeTypes, current, "node types"); err != nil {
+		return nodeTypes{}, err
+	}
+	if err := checkRetained(committed.PreviousGenerationNodeTypes, previous, "previous generation node types"); err != nil {
+		return nodeTypes{}, err
+	}
+
+	return nodeTypes{
 		Timestamp:                   genutils.Now(),
 		NodeTypes:                   slices.Sorted(maps.Keys(current)),
 		PreviousGenerationNodeTypes: slices.Sorted(maps.Keys(previous)),
-	}
-
-	committed := genutils.ReadJSON[nodeTypes](output)
-	mustRetain(committed.NodeTypes, current, "node types")
-	mustRetain(committed.PreviousGenerationNodeTypes, previous, "previous generation node types")
-
-	genutils.WriteJSON(output, types)
-
-	fmt.Printf(
-		"Wrote %d node types, %d of them previous generation, to %s\n",
-		len(types.NodeTypes), len(types.PreviousGenerationNodeTypes), output,
-	)
+	}, nil
 }
 
-func mustFind(types map[string]bool, source, name string) {
-	if len(types) == 0 {
-		panic(fmt.Sprintf("%s listed no %s", source, name))
-	}
-}
-
-// mustRetain fails on a node type an earlier run wrote that this one did not
+// checkRetained fails on a node type an earlier run wrote that this one did not
 // find. Both sources only grow: AWS deletes a retired node type from the offer
 // rather than unpublishing it, and it names the retired ones in prose forever.
 // So a set that shrinks means a source changed shape, and the generator stops
 // rather than narrowing what the rules accept. Delete the file to rebuild from
 // nothing after AWS genuinely withdraws a node type.
-func mustRetain(committed []string, generated map[string]bool, name string) {
+func checkRetained(committed []string, generated map[string]bool, name string) error {
 	if missing := genutils.Missing(committed, generated); len(missing) > 0 {
-		panic(fmt.Sprintf("%s in %s that the sources no longer list: %s", name, output, strings.Join(missing, ", ")))
+		return fmt.Errorf("committed %s that the sources no longer list: %s", name, strings.Join(missing, ", "))
 	}
+
+	return nil
 }
 
 func currentNodeTypes() (map[string]bool, error) {

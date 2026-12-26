@@ -30,7 +30,7 @@ func formatEntry(e runtimeEntry) string {
 	)
 }
 
-func TestParseDeprecationDate(t *testing.T) {
+func TestParseDateCell(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		input     string
@@ -77,7 +77,10 @@ func TestParseDeprecationDate(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			date, scheduled := parseDeprecationDate(tc.input)
+			date, scheduled, err := parseDateCell(tc.input)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if scheduled != tc.scheduled {
 				t.Fatalf("expected scheduled %t, got %t", tc.scheduled, scheduled)
 			}
@@ -91,16 +94,13 @@ func TestParseDeprecationDate(t *testing.T) {
 	}
 }
 
-// An unrecognized deprecation date means the table format changed. Panicking
+// An unrecognized deprecation date means the table format changed. The error
 // fails the scheduled maintenance job so the change is noticed.
-func TestParseDeprecationDateUnrecognized(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("expected panic for an unrecognized deprecation date")
-		}
-	}()
-
-	parseDeprecationDate("30 June 2029")
+func TestParseRowUnrecognizedDeprecationDate(t *testing.T) {
+	cells := []string{"Python 3.13", "python3.13", "Amazon Linux 2023", "30 June 2029", "Jul 31, 2029", "Aug 31, 2029"}
+	if _, _, _, err := parseRow(cells); err == nil {
+		t.Error("expected an error for an unrecognized deprecation date")
+	}
 }
 
 func TestParseBlockDate(t *testing.T) {
@@ -127,7 +127,7 @@ func TestParseBlockDate(t *testing.T) {
 		{
 			// A block date the generator cannot read costs the reported
 			// message some specificity. The same value in the deprecation
-			// column panics, since it would drop the runtime instead.
+			// column is an error, since it would drop the runtime instead.
 			name:     "unrecognized value",
 			input:    "Aug 31, 2029 (estimated)",
 			expected: "none",
@@ -206,7 +206,10 @@ func TestParseRow(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			identifier, entry, ok := parseRow(tc.cells)
+			identifier, entry, ok, err := parseRow(tc.cells)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if ok != tc.ok {
 				t.Fatalf("expected ok %t, got %t", tc.ok, ok)
 			}
@@ -255,7 +258,10 @@ const runtimesPage = `
 // read as a date in the past, reporting every function using a newly released
 // runtime as having reached end of support.
 func TestParseRuntimes(t *testing.T) {
-	entries := parseRuntimes(html.NewTokenizer(strings.NewReader(runtimesPage)))
+	entries, err := parseRuntimes(html.NewTokenizer(strings.NewReader(runtimesPage)))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	expected := map[string]string{
 		"python3.13": "eos=2029-06-30 create=2029-07-31 update=2029-08-31",
@@ -328,7 +334,10 @@ func TestFetchRuntimes(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries := fetchRuntimes(server.URL)
+	entries, err := fetchRuntimes(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 runtime, got %d: %v", len(entries), entries)
 	}
@@ -337,14 +346,22 @@ func TestFetchRuntimes(t *testing.T) {
 	}
 }
 
-// A page that lists no runtimes means AWS moved the table. Panicking fails the
-// scheduled maintenance job instead of dropping the runtimes the page listed.
+// A page that lists no runtimes means AWS moved the table, and a truncated one
+// is missing some. The error fails the scheduled maintenance job instead of
+// dropping the runtimes the page listed.
 func TestFetchRuntimesUnavailable(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status int
+		length string
 		body   string
 	}{
+		{
+			name:   "truncated page",
+			status: http.StatusOK,
+			length: "100000",
+			body:   supportPolicyPage,
+		},
 		{
 			name:   "no runtimes",
 			status: http.StatusOK,
@@ -358,18 +375,17 @@ func TestFetchRuntimesUnavailable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.length != "" {
+					w.Header().Set("Content-Length", tc.length)
+				}
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
 
-			defer func() {
-				if recover() == nil {
-					t.Error("expected panic")
-				}
-			}()
-
-			fetchRuntimes(server.URL)
+			if _, err := fetchRuntimes(server.URL); err == nil {
+				t.Error("expected an error")
+			}
 		})
 	}
 }
