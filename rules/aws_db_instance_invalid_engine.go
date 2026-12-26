@@ -51,6 +51,7 @@ func NewAwsDBInstanceInvalidEngineRule() *AwsDBInstanceInvalidEngineRule {
 			"custom-sqlserver-web":  true,
 			"custom-sqlserver-dev":  true,
 			"db2-ae":                true,
+			"db2-ce":                true,
 			"db2-se":                true,
 		},
 	}

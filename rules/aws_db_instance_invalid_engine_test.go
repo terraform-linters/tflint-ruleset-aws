@@ -39,6 +39,14 @@ resource "aws_db_instance" "aurora_postgresql" {
 }`,
 			Expected: helper.Issues{},
 		},
+		{
+			Name: "db2-ce is valid",
+			Content: `
+resource "aws_db_instance" "db2_ce" {
+    engine = "db2-ce"
+}`,
+			Expected: helper.Issues{},
+		},
 	}
 
 	rule := NewAwsDBInstanceInvalidEngineRule()
