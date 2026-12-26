@@ -3,11 +3,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -118,7 +116,7 @@ func currentNodeTypes() (map[string]bool, error) {
 }
 
 func previousGenerationNodeTypes() (map[string]bool, error) {
-	documentation, err := nodeTypeDocumentation()
+	documentation, err := genutils.MemberDocumentation(apiModel, nodeTypeShape, nodeTypeMember)
 	if err != nil {
 		return nil, err
 	}
@@ -172,34 +170,4 @@ func text(node *html.Node) string {
 	}
 
 	return builder.String()
-}
-
-func nodeTypeDocumentation() (string, error) {
-	raw, err := os.ReadFile(apiModel)
-	if err != nil {
-		return "", err
-	}
-
-	var model struct {
-		Shapes map[string]struct {
-			Members map[string]struct {
-				Traits struct {
-					Documentation string `json:"smithy.api#documentation"`
-				} `json:"traits"`
-			} `json:"members"`
-		} `json:"shapes"`
-	}
-	if err := json.Unmarshal(raw, &model); err != nil {
-		return "", err
-	}
-
-	member, ok := model.Shapes[nodeTypeShape].Members[nodeTypeMember]
-	if !ok {
-		return "", fmt.Errorf("no %s member of %s in %s", nodeTypeMember, nodeTypeShape, apiModel)
-	}
-	if member.Traits.Documentation == "" {
-		return "", fmt.Errorf("no documentation for %s of %s", nodeTypeMember, nodeTypeShape)
-	}
-
-	return member.Traits.Documentation, nil
 }
