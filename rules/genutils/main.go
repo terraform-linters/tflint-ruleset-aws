@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	tfjson "github.com/hashicorp/terraform-json"
 )
 
 var heading = regexp.MustCompile("(^[A-Za-z])|_([A-Za-z])")
@@ -64,60 +66,101 @@ func ToCamel(str string) string {
 	})
 }
 
-// GenerateFile generates a new file from the passed template and metadata
-func GenerateFile(fileName string, tmplName string, meta interface{}) {
-	tmpl := template.Must(template.ParseFiles(tmplName))
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, meta); err != nil {
-		panic(err)
+// Main is the main function of a generator. It prints an error and exits.
+func Main(generate func() error) {
+	if err := generate(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		os.Exit(1)
 	}
+}
 
-	src := buf.Bytes()
-	if strings.HasSuffix(fileName, ".go") {
-		formatted, err := format.Source(src)
+// File is a file that a generator renders from a template.
+type File struct {
+	Name     string
+	Template string
+	Data     any
+}
+
+// Files returns a generator that renders files from the provider schema. It
+// also removes the generated Go files in the working directory that are no
+// longer among them.
+func Files(generate func(provider *tfjson.ProviderSchema) ([]File, error)) func() error {
+	return func() error {
+		provider, err := LoadProviderSchema("../../tools/provider-schema/schema.json")
 		if err != nil {
-			panic(fmt.Errorf("%s: %w", fileName, err))
+			return err
 		}
-		src = formatted
-	}
+		files, err := generate(provider)
+		if err != nil {
+			return err
+		}
+		if err := WriteFiles(files); err != nil {
+			return err
+		}
 
-	if err := os.WriteFile(fileName, src, 0644); err != nil {
-		panic(err)
+		return removeStale(files)
 	}
 }
 
-// GenerateFileWithLogs generates a new file from the passed template and metadata
-// The difference from GenerateFile function is to output logs
-func GenerateFileWithLogs(fileName string, tmplName string, meta interface{}) {
-	GenerateFile(fileName, tmplName, meta)
-	fmt.Printf("Created: %s\n", fileName)
+// WriteFiles writes the files, or none of them if any fails to render.
+func WriteFiles(files []File) error {
+	rendered := make([][]byte, len(files))
+	for i, file := range files {
+		src, err := file.render()
+		if err != nil {
+			return fmt.Errorf("rendering %s: %w", file.Name, err)
+		}
+		rendered[i] = src
+	}
+
+	for i, file := range files {
+		if err := os.WriteFile(file.Name, rendered[i], 0644); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
-// CleanDir removes generated .go files from dir that are no longer in the
-// generated list. Only files containing "DO NOT EDIT" are considered generated.
-func CleanDir(dir string, generated []string) {
-	entries, err := filepath.Glob(filepath.Join(dir, "*.go"))
+func (f File) render() ([]byte, error) {
+	tmpl, err := template.ParseFiles(f.Template)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	for _, path := range entries {
-		if slices.Contains(generated, filepath.Base(path)) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, f.Data); err != nil {
+		return nil, err
+	}
+	if filepath.Ext(f.Name) != ".go" {
+		return buf.Bytes(), nil
+	}
+
+	return format.Source(buf.Bytes())
+}
+
+// removeStale removes the .go files in the working directory that are not among
+// the given ones. Only files containing "DO NOT EDIT" are considered generated.
+func removeStale(files []File) error {
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if slices.ContainsFunc(files, func(f File) bool { return f.Name == path }) {
 			continue
 		}
-		if !isGenerated(path) {
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.PackageClauseOnly)
+		if err != nil {
+			return err
+		}
+		if !ast.IsGenerated(file) {
 			continue
 		}
 		fmt.Printf("Removing stale file: %s\n", path)
 		if err := os.Remove(path); err != nil {
-			panic(err)
+			return err
 		}
 	}
-}
 
-func isGenerated(path string) bool {
-	f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.PackageClauseOnly)
-	if err != nil {
-		panic(err)
-	}
-	return ast.IsGenerated(f)
+	return nil
 }

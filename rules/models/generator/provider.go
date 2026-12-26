@@ -8,12 +8,12 @@ type providerMeta struct {
 	RuleNameCCList []string
 }
 
-func generateProviderFile(ruleNames []string) {
+func providerFile(ruleNames []string) genutils.File {
 	meta := &providerMeta{}
 
 	for _, ruleName := range ruleNames {
 		meta.RuleNameCCList = append(meta.RuleNameCCList, genutils.ToCamel(ruleName))
 	}
 
-	genutils.GenerateFile("provider.go", "provider.go.tmpl", meta)
+	return genutils.File{Name: "provider.go", Template: "provider.go.tmpl", Data: meta}
 }

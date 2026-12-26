@@ -43,7 +43,7 @@ type nodeTypes struct {
 }
 
 func main() {
-	genutils.Main("node_types.json", generate)
+	genutils.Main(genutils.JSON("node_types.json", generate))
 }
 
 func generate(committed nodeTypes) (nodeTypes, error) {

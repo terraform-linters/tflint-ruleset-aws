@@ -4,11 +4,9 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"sort"
 
-	"github.com/hashicorp/hcl/v2/gohcl"
-	"github.com/hashicorp/hcl/v2/hclparse"
+	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 )
 
@@ -38,75 +36,58 @@ type providerMeta struct {
 	RuleNameCCList []string
 }
 
-var awsProvider = genutils.LoadProviderSchema("../../tools/provider-schema/schema.json")
-
 func main() {
-	files, err := filepath.Glob("./definitions/*.hcl")
+	genutils.Main(genutils.Files(generate))
+}
+
+func generate(provider *tfjson.ProviderSchema) ([]genutils.File, error) {
+	definitions, err := genutils.ReadHCL[definition]("./definitions/*.hcl")
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
 	providerMeta := &providerMeta{}
-	var generatedFiles []string
-	for _, file := range files {
-		parser := hclparse.NewParser()
-		f, diags := parser.ParseHCLFile(file)
-		if diags.HasErrors() {
-			panic(diags)
-		}
-
-		var def definition
-		diags = gohcl.DecodeBody(f.Body, nil, &def)
-		if diags.HasErrors() {
-			panic(diags)
-		}
-
+	var files []genutils.File
+	for _, def := range definitions {
 		for _, rule := range def.Rules {
+			attributeType, err := dataType(provider, rule.Resource, rule.Attribute)
+			if err != nil {
+				return nil, err
+			}
 			meta := &ruleMeta{
 				RuleName:      rule.Name,
 				RuleNameCC:    genutils.ToCamel(rule.Name),
 				ResourceType:  rule.Resource,
 				AttributeName: rule.Attribute,
-				DataType:      dataType(rule.Resource, rule.Attribute),
+				DataType:      attributeType,
 				ActionName:    rule.SourceAction,
 				Template:      rule.Template,
 			}
 
-			genutils.GenerateFile(
-				fmt.Sprintf("%s.go", rule.Name),
-				"rule.go.tmpl",
-				meta,
-			)
-			generatedFiles = append(generatedFiles, fmt.Sprintf("%s.go", rule.Name))
-
+			files = append(files, genutils.File{Name: rule.Name + ".go", Template: "rule.go.tmpl", Data: meta})
 			providerMeta.RuleNameCCList = append(providerMeta.RuleNameCCList, meta.RuleNameCC)
 		}
 	}
-
 	sort.Strings(providerMeta.RuleNameCCList)
-	genutils.GenerateFile(
-		"provider.go",
-		"provider.go.tmpl",
-		providerMeta,
-	)
-	generatedFiles = append(generatedFiles, "provider.go")
-	genutils.CleanDir(".", generatedFiles)
+
+	return append(files, genutils.File{Name: "provider.go", Template: "provider.go.tmpl", Data: providerMeta}), nil
 }
 
-func dataType(resource, attribute string) string {
-	resourceSchema, ok := awsProvider.ResourceSchemas[resource]
+func dataType(provider *tfjson.ProviderSchema, resource, attribute string) (string, error) {
+	resourceSchema, ok := provider.ResourceSchemas[resource]
 	if !ok {
-		panic(fmt.Sprintf("resource `%s` not found in the Terraform schema", resource))
+		return "", fmt.Errorf("resource `%s` not found in the Terraform schema", resource)
 	}
 	attrSchema, ok := resourceSchema.Block.Attributes[attribute]
 	if !ok {
-		panic(fmt.Sprintf("`%s.%s` not found in the Terraform schema", resource, attribute))
+		return "", fmt.Errorf("`%s.%s` not found in the Terraform schema", resource, attribute)
 	}
 
 	if ty := attrSchema.AttributeType.FriendlyName(); ty == "string" {
-		return "string"
+		return "string", nil
 	} else if attrSchema.AttributeType.IsSetType() || attrSchema.AttributeType.IsListType() {
-		return "list"
+		return "list", nil
 	}
-	panic(fmt.Errorf("Unexpected data type: %#v", attrSchema.AttributeType))
+
+	return "", fmt.Errorf("unexpected type of `%s.%s`: %s", resource, attribute, attrSchema.AttributeType.FriendlyName())
 }

@@ -24,7 +24,10 @@ var knownNonTargetAttributes = []string{
 }
 
 func TestRouteTargetAttributes(t *testing.T) {
-	provider := genutils.LoadProviderSchema(filepath.Join("..", "tools", "provider-schema", "schema.json"))
+	provider, err := genutils.LoadProviderSchema(filepath.Join("..", "tools", "provider-schema", "schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	route, exists := provider.ResourceSchemas["aws_route"]
 	if !exists {
 		t.Fatal("aws_route is missing from the provider schema")

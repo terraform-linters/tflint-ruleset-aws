@@ -250,7 +250,10 @@ func TestIgnoreCase(t *testing.T) {
 				t.Fatalf("eval: %v", diags)
 			}
 
-			meta := buildRuleMeta("aws_mq_broker", "engine_type", shapeToModel(result), nil)
+			meta, err := buildRuleMeta("aws_mq_broker", "engine_type", shapeToModel(result), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if meta.IgnoreCase != tc.ignoreCase {
 				t.Errorf("IgnoreCase = %v, want %v", meta.IgnoreCase, tc.ignoreCase)
 			}

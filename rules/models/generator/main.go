@@ -6,13 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
 	hcl "github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/gohcl"
-	"github.com/hashicorp/hcl/v2/hclparse"
 	tfjson "github.com/hashicorp/terraform-json"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/genutils"
 	"github.com/zclconf/go-cty/cty"
@@ -64,48 +61,27 @@ type smithyEnumItem struct {
 }
 
 func main() {
-	files, err := filepath.Glob("./mappings/*.hcl")
+	genutils.Main(genutils.Files(generate))
+}
+
+func generate(provider *tfjson.ProviderSchema) ([]genutils.File, error) {
+	mappingFiles, err := genutils.ReadHCL[mappingFile]("./mappings/*.hcl")
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
-	var mappingFiles []mappingFile
-	for _, file := range files {
-		parser := hclparse.NewParser()
-		f, diags := parser.ParseHCLFile(file)
-		if diags.HasErrors() {
-			panic(diags)
-		}
-
-		var mf mappingFile
-		diags = gohcl.DecodeBody(f.Body, nil, &mf)
-		if diags.HasErrors() {
-			panic(diags)
-		}
-		mappingFiles = append(mappingFiles, mf)
-	}
-
-	awsProvider := genutils.LoadProviderSchema("../../tools/provider-schema/schema.json")
-
-	var generatedFiles []string
+	var files []genutils.File
 	var generatedRules []string
 	var patternRules []string
 	var mapRules []*mapRuleMeta
 	for _, mappingFile := range mappingFiles {
-		raw, err := os.ReadFile(mappingFile.Import)
+		api, err := genutils.ReadJSON[map[string]interface{}](mappingFile.Import)
 		if err != nil {
-			panic(err)
-		}
-
-		var api map[string]interface{}
-		err = json.Unmarshal(raw, &api)
-		if err != nil {
-			panic(err)
+			return nil, err
 		}
 		shapes, ok := api["shapes"].(map[string]interface{})
 		if !ok {
-			fmt.Fprintf(os.Stderr, "Error: %s has no valid \"shapes\" key\n", mappingFile.Import)
-			os.Exit(1)
+			return nil, fmt.Errorf("%s has no valid \"shapes\" key", mappingFile.Import)
 		}
 
 		evalCtx := buildEvalContext(shapes)
@@ -117,16 +93,14 @@ func main() {
 				// Evaluate the expression to see what type of mapping it is
 				result, diags := value.Expr.Value(evalCtx)
 				if diags.HasErrors() {
-					fmt.Fprintf(os.Stderr, "Error evaluating `%s.%s`: %v\n", mapping.Resource, attribute, diags)
-					os.Exit(1)
+					return nil, fmt.Errorf("evaluating `%s.%s`: %w", mapping.Resource, attribute, diags)
 				}
 
 				// Check if result is a map (fully resolved constraints)
 				if result.Type().Equals(mapResultType) {
-					schema, err := lookupSchemaAttribute(mapping.Resource, attribute, awsProvider)
+					schema, err := lookupSchemaAttribute(mapping.Resource, attribute, provider)
 					if err != nil {
-						fmt.Fprintf(os.Stderr, "Error processing `%s.%s`: %v\n", mapping.Resource, attribute, err)
-						os.Exit(1)
+						return nil, err
 					}
 
 					fmt.Printf("Generating map rule for `%s.%s`\n", mapping.Resource, attribute)
@@ -139,9 +113,8 @@ func main() {
 
 				// Result should be a shape object for simple mappings
 				if !result.Type().Equals(shapeType) {
-					fmt.Fprintf(os.Stderr, "Error: `%s.%s` evaluated to unexpected type %s\n",
+					return nil, fmt.Errorf("`%s.%s` evaluated to unexpected type %s",
 						mapping.Resource, attribute, result.Type().FriendlyName())
-					os.Exit(1)
 				}
 
 				shapeName := result.GetAttr("name").AsString()
@@ -151,24 +124,24 @@ func main() {
 
 				model := shapeToModel(result)
 
-				schema, err := fetchSchema(mapping.Resource, attribute, model, awsProvider)
+				schema, err := fetchSchema(mapping.Resource, attribute, model, provider)
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "Error processing `%s.%s`: %v\n", mapping.Resource, attribute, err)
-					os.Exit(1)
+					return nil, err
 				}
 				if validMapping(model) {
-					ruleName := makeRuleName(mapping.Resource, attribute)
 					fmt.Printf("Generating rule for `%s.%s`\n", mapping.Resource, attribute)
-					generateRuleFile(mapping.Resource, attribute, model, schema)
-					generatedFiles = append(generatedFiles, fmt.Sprintf("%s.go", ruleName))
+					meta, err := buildRuleMeta(mapping.Resource, attribute, model, schema)
+					if err != nil {
+						return nil, fmt.Errorf("`%s.%s`: %w", mapping.Resource, attribute, err)
+					}
+					files = append(files, ruleFile(*meta))
 					for _, test := range mappingFile.Tests {
 						if mapping.Resource == test.Resource && attribute == test.Attribute {
-							generateRuleTestFile(mapping.Resource, attribute, model, test)
-							generatedFiles = append(generatedFiles, fmt.Sprintf("%s_test.go", ruleName))
+							files = append(files, ruleTestFile(*meta, test))
 						}
 					}
-					generatedRules = append(generatedRules, ruleName)
-					patternRules = append(patternRules, ruleName)
+					generatedRules = append(generatedRules, meta.RuleName)
+					patternRules = append(patternRules, meta.RuleName)
 				} else {
 					// Try traversing to find map constraints (only works for Smithy map types)
 					keyModel, valueModel := traverseToMapConstraints(shapes, shapeName)
@@ -188,12 +161,12 @@ func main() {
 
 	sort.Strings(generatedRules)
 	sort.Strings(patternRules)
-	generateMapRulesFile(mapRules)
-	generatedFiles = append(generatedFiles, "map_rules.go")
-	generateProviderFile(patternRules)
-	generatedFiles = append(generatedFiles, "provider.go")
-	generateDocFile(generatedRules)
-	genutils.CleanDir(".", generatedFiles)
+
+	return append(files,
+		mapRulesFile(mapRules),
+		providerFile(patternRules),
+		docFile(generatedRules),
+	), nil
 }
 
 func lookupSchemaAttribute(resource, attribute string, provider *tfjson.ProviderSchema) (*tfjson.SchemaAttribute, error) {

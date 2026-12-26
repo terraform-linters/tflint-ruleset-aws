@@ -59,7 +59,7 @@ var (
 	matchAllRegex      = regexp.MustCompile(`^\^(\(\?[simU]+\))?\.\*\$$`)
 )
 
-func buildRuleMeta(resource, attribute string, model map[string]interface{}, schema *tfjson.SchemaAttribute) *ruleMeta {
+func buildRuleMeta(resource, attribute string, model map[string]interface{}, schema *tfjson.SchemaAttribute) (*ruleMeta, error) {
 	ruleName := makeRuleName(resource, attribute)
 	meta := &ruleMeta{
 		RuleName:      ruleName,
@@ -76,24 +76,21 @@ func buildRuleMeta(resource, attribute string, model map[string]interface{}, sch
 
 	if meta.Pattern != "" {
 		if _, err := regexp.Compile(meta.Pattern); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %s.%s has malformed pattern %q: %v\n", resource, attribute, meta.Pattern, err)
-			os.Exit(1)
+			return nil, fmt.Errorf("malformed pattern %q: %w", meta.Pattern, err)
 		}
 	}
 
-	return meta
+	return meta, nil
 }
 
-func generateRuleFile(resource, attribute string, model map[string]interface{}, schema *tfjson.SchemaAttribute) {
-	meta := buildRuleMeta(resource, attribute, model, schema)
-	genutils.GenerateFile(fmt.Sprintf("%s.go", meta.RuleName), "pattern_rule.go.tmpl", meta)
+func ruleFile(meta ruleMeta) genutils.File {
+	return genutils.File{Name: meta.RuleName + ".go", Template: "pattern_rule.go.tmpl", Data: meta}
 }
 
-func generateRuleTestFile(resource, attribute string, model map[string]interface{}, test test) {
-	meta := buildRuleMeta(resource, attribute, model, nil)
+func ruleTestFile(meta ruleMeta, test test) genutils.File {
 	meta.TestOK = formatTest(test.OK)
 	meta.TestNG = formatTest(test.NG)
-	genutils.GenerateFile(fmt.Sprintf("%s_test.go", meta.RuleName), "pattern_rule_test.go.tmpl", meta)
+	return genutils.File{Name: meta.RuleName + "_test.go", Template: "pattern_rule_test.go.tmpl", Data: meta}
 }
 
 // buildMapRuleMeta extracts map constraints from the items, key, and value
@@ -172,8 +169,8 @@ type mapRulesMeta struct {
 	NeedsRegexp bool
 }
 
-// generateMapRulesFile writes every map rule into one table file, sorted by name.
-func generateMapRulesFile(rules []*mapRuleMeta) {
+// mapRulesFile holds every map rule in one table, sorted by name.
+func mapRulesFile(rules []*mapRuleMeta) genutils.File {
 	slices.SortFunc(rules, func(a, b *mapRuleMeta) int {
 		return strings.Compare(a.RuleName, b.RuleName)
 	})
@@ -183,7 +180,7 @@ func generateMapRulesFile(rules []*mapRuleMeta) {
 			meta.NeedsRegexp = true
 		}
 	}
-	genutils.GenerateFile("map_rules.go", "map_rules.go.tmpl", meta)
+	return genutils.File{Name: "map_rules.go", Template: "map_rules.go.tmpl", Data: meta}
 }
 
 func makeRuleName(resource, attribute string) string {

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestRun(t *testing.T) {
+func TestJSON(t *testing.T) {
 	type output struct {
 		Timestamp
 		Values []string `json:"values"`
@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 		return output{Timestamp: Now(), Values: append(previous.Values, "a")}, nil
 	}
 	for range 2 {
-		if err := run(path, generate); err != nil {
+		if err := JSON(path, generate)(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -36,7 +36,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("failure")
-	err = run(path, func(output) (output, error) { return output{}, failure })
+	err = JSON(path, func(output) (output, error) { return output{}, failure })()
 	if !errors.Is(err, failure) {
 		t.Errorf("expected the generator's error, got %v", err)
 	}
@@ -47,7 +47,7 @@ func TestRun(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(path, generate); err == nil {
+	if err := JSON(path, generate)(); err == nil {
 		t.Error("expected an error for invalid committed data")
 	}
 }
