@@ -58,7 +58,16 @@ func (r *AwsResourceMissingTagsRule) Link() string {
 	return project.ReferenceLink(r.Name())
 }
 
-func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) (map[string][]string, error) {
+// providerDefaultTags holds the default tag keys of a provider.
+// The zero value is a provider without default tags.
+type providerDefaultTags struct {
+	keys []string
+	// unknown is true if any key cannot be determined, so any required tag could be among them.
+	unknown bool
+}
+
+// getProviderLevelTags returns the default tags of each provider, by alias.
+func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) (map[string]providerDefaultTags, error) {
 	providerSchema := &hclext.BodySchema{
 		Attributes: []hclext.AttributeSchema{
 			{
@@ -80,7 +89,7 @@ func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) 
 	}
 
 	// Get provider default tags
-	allProviderTags := make(map[string][]string)
+	allProviderTags := make(map[string]providerDefaultTags)
 	for _, provider := range providerBody.Blocks.OfType(providerAttributeName) {
 		// Get the alias attribute. Empty string represents the default provider.
 		var providerAlias string
@@ -89,7 +98,7 @@ func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) 
 				logger.Debug("Walk `%s` provider", providerAlias)
 				providerAlias = alias
 				// Init the provider reference even if it doesn't have tags
-				allProviderTags[alias] = nil
+				allProviderTags[alias] = providerDefaultTags{}
 				return nil
 			}, nil)
 			if err != nil {
@@ -98,7 +107,7 @@ func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) 
 		}
 
 		for _, block := range provider.Body.Blocks {
-			var providerTags []string
+			var providerTags providerDefaultTags
 			attr, ok := block.Body.Attributes[tagsAttributeName]
 			if !ok {
 				continue
@@ -109,11 +118,12 @@ func (r *AwsResourceMissingTagsRule) getProviderLevelTags(runner tflint.Runner) 
 
 				if !known {
 					logger.Warn("The missing aws tags rule can only evaluate provided variables, skipping %s.", provider.Labels[0]+"."+providerAlias+"."+defaultTagsBlockName+"."+tagsAttributeName)
+					providerTags.unknown = true
 					return nil
 				}
 
 				logger.Debug("Walk `%s` provider with tags `%v`", providerAlias, keys)
-				providerTags = keys
+				providerTags.keys = keys
 				return nil
 			}, nil)
 
@@ -172,6 +182,12 @@ func (r *AwsResourceMissingTagsRule) Check(runner tflint.Runner) error {
 				providerAlias = provider.Alias
 			}
 
+			providerTags := providerTagsMap[providerAlias]
+			if providerTags.unknown {
+				logger.Debug("Skip `%s` resource, its provider's default tags are unknown", resource.Labels[0]+"."+resource.Labels[1])
+				continue
+			}
+
 			// If the resource has a tags attribute
 			if attribute, okResource := resource.Body.Attributes[tagsAttributeName]; okResource {
 				logger.Debug(
@@ -186,7 +202,7 @@ func (r *AwsResourceMissingTagsRule) Check(runner tflint.Runner) error {
 						return nil
 					}
 
-					r.emitIssue(runner, append(providerTagsMap[providerAlias], keys...), config, attribute.Expr.Range())
+					r.emitIssue(runner, append(providerTags.keys, keys...), config, attribute.Expr.Range())
 					return nil
 				}, nil)
 
@@ -195,7 +211,7 @@ func (r *AwsResourceMissingTagsRule) Check(runner tflint.Runner) error {
 				}
 			} else {
 				logger.Debug("Walk `%s` resource", resource.Labels[0]+"."+resource.Labels[1])
-				r.emitIssue(runner, providerTagsMap[providerAlias], config, resource.DefRange)
+				r.emitIssue(runner, providerTags.keys, config, resource.DefRange)
 			}
 		}
 	}
