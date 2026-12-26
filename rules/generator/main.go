@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"fmt"
 	"go/format"
-	"io/ioutil"
 	"os"
 	"strings"
 
@@ -19,27 +18,39 @@ type metadata struct {
 }
 
 func main() {
+	genutils.Main(run)
+}
+
+func run() error {
 	buf := bufio.NewReader(os.Stdin)
 	fmt.Print("Rule name? (e.g. aws_instance_invalid_type): ")
 	ruleName, err := buf.ReadString('\n')
 	if err != nil {
-		panic(err)
+		return err
 	}
 	ruleName = strings.Trim(ruleName, "\n")
 
 	meta := &metadata{RuleNameCC: genutils.ToCamel(ruleName), RuleName: ruleName}
 
-	genutils.GenerateFileWithLogs(fmt.Sprintf("rules/%s.go", ruleName), "rules/rule.go.tmpl", meta)
-	genutils.GenerateFileWithLogs(fmt.Sprintf("rules/%s_test.go", ruleName), "rules/rule_test.go.tmpl", meta)
-	genutils.GenerateFileWithLogs(fmt.Sprintf("docs/rules/%s.md", ruleName), "docs/rules/rule.md.tmpl", meta)
+	files := []genutils.File{
+		{Name: fmt.Sprintf("rules/%s.go", ruleName), Template: "rules/rule.go.tmpl", Data: meta},
+		{Name: fmt.Sprintf("rules/%s_test.go", ruleName), Template: "rules/rule_test.go.tmpl", Data: meta},
+		{Name: fmt.Sprintf("docs/rules/%s.md", ruleName), Template: "docs/rules/rule.md.tmpl", Data: meta},
+	}
+	if err := genutils.WriteFiles(files); err != nil {
+		return err
+	}
+	for _, file := range files {
+		fmt.Printf("Created: %s\n", file.Name)
+	}
 
-	src, err := ioutil.ReadFile("rules/provider.go")
+	src, err := os.ReadFile("rules/provider.go")
 	if err != nil {
-		panic(err)
+		return err
 	}
 	dstf, err := decorator.Parse(src)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	dst.Inspect(dstf, func(n dst.Node) bool {
@@ -59,15 +70,15 @@ func main() {
 
 	fset, astf, err := decorator.RestoreFile(dstf)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	fp, err := os.OpenFile("rules/provider.go", os.O_RDWR, 0755)
 	if err != nil {
-		panic(err)
+		return err
 	}
 	if err := format.Node(fp, fset, astf); err != nil {
-		panic(err)
+		return err
 	}
 	fmt.Println("Modified: rules/provider.go")
 
@@ -76,4 +87,6 @@ TODO:
 1. Remove all "TODO" comments from generated files.
 2. Write implementation of the rule.
 3. Add a link to the generated documentation into docs/rules/README.md`)
+
+	return nil
 }

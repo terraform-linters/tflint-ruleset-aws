@@ -1,21 +1,24 @@
 package genutils
 
 import (
-	"encoding/json"
-	"os"
+	"fmt"
 
 	tfjson "github.com/hashicorp/terraform-json"
 )
 
-func LoadProviderSchema(path string) *tfjson.ProviderSchema {
-	src, err := os.ReadFile(path)
+const awsProvider = "registry.terraform.io/hashicorp/aws"
+
+// LoadProviderSchema reads the schema of the AWS provider from the output of
+// terraform providers schema.
+func LoadProviderSchema(path string) (*tfjson.ProviderSchema, error) {
+	schemas, err := ReadJSON[tfjson.ProviderSchemas](path)
 	if err != nil {
-		panic(err)
+		return nil, err
+	}
+	schema, ok := schemas.Schemas[awsProvider]
+	if !ok {
+		return nil, fmt.Errorf("no schema for %s in %s", awsProvider, path)
 	}
 
-	var schema tfjson.ProviderSchemas
-	if err := json.Unmarshal(src, &schema); err != nil {
-		panic(err)
-	}
-	return schema.Schemas["registry.terraform.io/hashicorp/aws"]
+	return schema, nil
 }

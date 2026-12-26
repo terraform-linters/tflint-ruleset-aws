@@ -8,8 +8,10 @@ type docMeta struct {
 	RuleNames []string
 }
 
-func generateDocFile(ruleNames []string) {
-	meta := &docMeta{RuleNames: ruleNames}
-
-	genutils.GenerateFile("../../docs/rules/README.md", "../../docs/rules/README.md.tmpl", meta)
+func docFile(ruleNames []string) genutils.File {
+	return genutils.File{
+		Name:     "../../docs/rules/README.md",
+		Template: "../../docs/rules/README.md.tmpl",
+		Data:     &docMeta{RuleNames: ruleNames},
+	}
 }

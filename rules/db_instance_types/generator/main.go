@@ -35,7 +35,7 @@ type instanceClasses struct {
 }
 
 func main() {
-	genutils.Main("instance_classes.json", generate)
+	genutils.Main(genutils.JSON("instance_classes.json", generate))
 }
 
 func generate(instanceClasses) (instanceClasses, error) {

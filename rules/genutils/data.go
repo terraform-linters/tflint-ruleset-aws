@@ -8,7 +8,10 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
+
+	"github.com/hashicorp/hcl/v2/hclsimple"
 )
 
 // Timestamp records when a generator read the data it wrote. Every generator
@@ -23,38 +26,62 @@ func Now() Timestamp {
 	return Timestamp{UpdatedAt: time.Now().UTC()}
 }
 
-// Main is the main function of a generator that writes remote data to path as
-// JSON. It passes generate the data that is committed there, or a zero value if
-// there is none. It prints an error and exits without writing the file.
-func Main[T any](path string, generate func(committed T) (T, error)) {
-	if err := run(path, generate); err != nil {
-		fmt.Fprintf(os.Stderr, "generating %s: %s\n", path, err)
-		os.Exit(1)
+// JSON returns a generator that writes remote data to path. It passes generate
+// the data that is committed there, or a zero value if there is none. An error
+// leaves the file as it was.
+func JSON[T any](path string, generate func(committed T) (T, error)) func() error {
+	return func() error {
+		committed, err := ReadJSON[T](path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+
+		data, err := generate(committed)
+		if err != nil {
+			return fmt.Errorf("generating %s: %w", path, err)
+		}
+
+		src, err := json.MarshalIndent(data, "", "  ")
+		if err != nil {
+			return fmt.Errorf("encoding %s: %w", path, err)
+		}
+		if err := os.WriteFile(path, append(src, '\n'), 0644); err != nil {
+			return err
+		}
+		fmt.Printf("Wrote %s\n", path)
+
+		return nil
 	}
-	fmt.Printf("Wrote %s\n", path)
 }
 
-func run[T any](path string, generate func(committed T) (T, error)) error {
-	var committed T
+// ReadJSON decodes the JSON file at path.
+func ReadJSON[T any](path string) (T, error) {
+	var data T
 	src, err := os.ReadFile(path)
-	if err == nil {
-		err = json.Unmarshal(src, &committed)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("reading committed data: %w", err)
-	}
-
-	data, err := generate(committed)
 	if err != nil {
-		return err
+		return data, err
+	}
+	if err := json.Unmarshal(src, &data); err != nil {
+		return data, fmt.Errorf("decoding %s: %w", path, err)
 	}
 
-	src, err = json.MarshalIndent(data, "", "  ")
+	return data, nil
+}
+
+// ReadHCL decodes each of the HCL files that match pattern.
+func ReadHCL[T any](pattern string) ([]T, error) {
+	paths, err := filepath.Glob(pattern)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	decoded := make([]T, len(paths))
+	for i, path := range paths {
+		if err := hclsimple.DecodeFile(path, nil, &decoded[i]); err != nil {
+			return nil, err
+		}
 	}
 
-	return os.WriteFile(path, append(src, '\n'), 0644)
+	return decoded, nil
 }
 
 // Fetch returns the body of the page at url, which the caller closes.

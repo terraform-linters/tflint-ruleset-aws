@@ -15,38 +15,30 @@ type writeOnlyArgument struct {
 }
 
 func main() {
-	awsProvider := genutils.LoadProviderSchema("../../tools/provider-schema/schema.json")
+	genutils.Main(genutils.Files(generate))
+}
 
-	var generatedFiles []string
-
+func generate(provider *tfjson.ProviderSchema) ([]genutils.File, error) {
 	resourcesWithWriteOnly := map[string][]writeOnlyArgument{}
-	// Iterate over all resources in the AWS provider schema
-	for resourceName, resource := range awsProvider.ResourceSchemas {
+	for resourceName, resource := range provider.ResourceSchemas {
 		if arguments := writeOnlyArguments(resource); len(arguments) > 0 {
 			// gather sensitive attributes with write only argument alternatives
 			resourcesWithWriteOnly[resourceName] = findReplaceableAttribute(arguments, resource)
 		}
 	}
 
-	// Generate the write-only arguments variable
-	genutils.GenerateFile("../../rules/ephemeral/write_only_arguments_gen.go", "../../rules/ephemeral/write_only_arguments_gen.go.tmpl", resourcesWithWriteOnly)
-	generatedFiles = append(generatedFiles, "write_only_arguments_gen.go")
-
 	ephemeralResourcesAsDataAlternative := []string{}
-	// Iterate over all ephemeral resources in the AWS provider schema
-	for resourceName, _ := range awsProvider.EphemeralResourceSchemas {
-		if awsProvider.DataSourceSchemas[resourceName] != nil {
+	for resourceName := range provider.EphemeralResourceSchemas {
+		if provider.DataSourceSchemas[resourceName] != nil {
 			ephemeralResourcesAsDataAlternative = append(ephemeralResourcesAsDataAlternative, resourceName)
 		}
 	}
-
 	slices.Sort(ephemeralResourcesAsDataAlternative)
 
-	// Generate the ephemeral resources variable
-	genutils.GenerateFile("../../rules/ephemeral/ephemeral_resources_gen.go", "../../rules/ephemeral/ephemeral_resources_gen.go.tmpl", ephemeralResourcesAsDataAlternative)
-	generatedFiles = append(generatedFiles, "ephemeral_resources_gen.go")
-
-	genutils.CleanDir("../../rules/ephemeral", generatedFiles)
+	return []genutils.File{
+		{Name: "write_only_arguments_gen.go", Template: "write_only_arguments_gen.go.tmpl", Data: resourcesWithWriteOnly},
+		{Name: "ephemeral_resources_gen.go", Template: "ephemeral_resources_gen.go.tmpl", Data: ephemeralResourcesAsDataAlternative},
+	}, nil
 }
 
 func findReplaceableAttribute(arguments []string, resource *tfjson.Schema) []writeOnlyArgument {

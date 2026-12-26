@@ -29,7 +29,7 @@ type instanceFamilies struct {
 }
 
 func main() {
-	genutils.Main("instance_families.json", generate)
+	genutils.Main(genutils.JSON("instance_families.json", generate))
 }
 
 func generate(committed instanceFamilies) (instanceFamilies, error) {

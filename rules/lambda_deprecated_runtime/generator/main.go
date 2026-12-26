@@ -33,7 +33,7 @@ var pages = []string{
 }
 
 func main() {
-	genutils.Main("deprecated_runtimes.json", generate)
+	genutils.Main(genutils.JSON("deprecated_runtimes.json", generate))
 }
 
 func generate(output) (output, error) {
