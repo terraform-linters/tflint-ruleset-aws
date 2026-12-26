@@ -18,7 +18,7 @@ require (
 	github.com/hashicorp/terraform-json v0.29.0
 	github.com/mitchellh/go-homedir v1.1.0
 	github.com/stretchr/testify v1.12.1
-	github.com/terraform-linters/tflint-plugin-sdk v0.25.0
+	github.com/terraform-linters/tflint-plugin-sdk v0.25.1-0.20260610155154-e1dfe1322221
 	github.com/zclconf/go-cty v1.20.0
 	golang.org/x/exp v0.0.0-20230425010034-47ecfdc1ba53
 	golang.org/x/net v0.65.0

@@ -44,6 +44,7 @@ var manualRules = []tflint.Rule{
 	NewAwsSecurityGroupInlineRulesRule(),
 	NewAwsSecurityGroupRuleDeprecatedRule(),
 	NewAwsIAMRoleDeprecatedPolicyAttributesRule(),
+	NewAwsEcsServiceInvalidAzRebalancingWithMaximumPercentRule(),
 	ephemeral.NewAwsWriteOnlyArgumentsRule(),
 	ephemeral.NewAwsEphemeralResourcesRule(),
 }
