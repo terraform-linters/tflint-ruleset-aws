@@ -92,6 +92,20 @@ resource "aws_route" "foo" {
 }`,
 			Expected: helper.Issues{},
 		},
+		{
+			Name: "targets chosen by an unknown condition",
+			Content: `
+variable "use_nat" {
+  type = bool
+}
+
+resource "aws_route" "foo" {
+    route_table_id = "rtb-1234abcd"
+    nat_gateway_id = var.use_nat ? "nat-1234abcd" : null
+    gateway_id = var.use_nat ? null : "igw-1234abcd"
+}`,
+			Expected: helper.Issues{},
+		},
 	}
 
 	rule := NewAwsRouteSpecifiedMultipleTargetsRule()

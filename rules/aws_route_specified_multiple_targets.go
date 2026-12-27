@@ -51,11 +51,13 @@ func (r *AwsRouteSpecifiedMultipleTargetsRule) Check(runner tflint.Runner) error
 	}
 
 	for _, resource := range resources.Blocks {
-		var nullAttributes int
+		var specifiedTargets int
 		for _, attribute := range resource.Body.Attributes {
 			err := runner.EvaluateExpr(attribute.Expr, func(val cty.Value) error {
-				if val.IsNull() {
-					nullAttributes = nullAttributes + 1
+				// An unknown value may turn out to be null, as in `var.x ? id : null`,
+				// so only known non-null targets are counted.
+				if val.IsWhollyKnown() && !val.IsNull() {
+					specifiedTargets = specifiedTargets + 1
 				}
 				return nil
 			}, nil)
@@ -64,7 +66,7 @@ func (r *AwsRouteSpecifiedMultipleTargetsRule) Check(runner tflint.Runner) error
 			}
 		}
 
-		if len(resource.Body.Attributes)-nullAttributes > 1 {
+		if specifiedTargets > 1 {
 			runner.EmitIssue(
 				r,
 				"More than one routing target specified. It must be one.",
