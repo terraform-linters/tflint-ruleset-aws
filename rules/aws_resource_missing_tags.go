@@ -13,6 +13,7 @@ import (
 	"github.com/terraform-linters/tflint-ruleset-aws/project"
 	"github.com/terraform-linters/tflint-ruleset-aws/rules/tags"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 	"golang.org/x/exp/slices"
 )
 
@@ -224,13 +225,20 @@ func (r *AwsResourceMissingTagsRule) Check(runner tflint.Runner) error {
 	return nil
 }
 
-// awsAutoscalingGroupTag is used by go-cty to evaluate tags in aws_autoscaling_group resources
-// The type does not need to be public, but its fields do
-// https://github.com/zclconf/go-cty/blob/master/docs/gocty.md#converting-to-and-from-structs
-type awsAutoscalingGroupTag struct {
-	Key               string `cty:"key"`
-	Value             string `cty:"value"`
-	PropagateAtLaunch bool   `cty:"propagate_at_launch"`
+// autoScalingGroupTags holds the tag keys of an aws_autoscaling_group resource.
+type autoScalingGroupTags struct {
+	keys []string
+	// unknown is true if any key cannot be determined, so any required tag could be among them.
+	unknown bool
+}
+
+// add records a tag key, which may be unknown.
+func (t *autoScalingGroupTags) add(key cty.Value) {
+	if key.IsMarked() || !key.IsKnown() || key.IsNull() {
+		t.unknown = true
+		return
+	}
+	t.keys = append(t.keys, key.AsString())
 }
 
 // checkAwsAutoScalingGroups handles the special case for tags on AutoScaling Groups
@@ -260,16 +268,18 @@ func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroups(runner tflint.Run
 		}
 
 		switch {
-		case len(asgTagBlockTags) > 0 && len(asgTagsAttributeTags) > 0:
+		case len(asgTagBlockTags.keys) > 0 && len(asgTagsAttributeTags.keys) > 0:
 			runner.EmitIssue(r, "Only tag block or tags attribute may be present, but found both", resource.DefRange)
-		case len(asgTagBlockTags) == 0 && len(asgTagsAttributeTags) == 0:
+		case asgTagBlockTags.unknown || asgTagsAttributeTags.unknown:
+			logger.Debug("Skip `%s` resource, its tags are unknown", resource.Labels[0]+"."+resource.Labels[1])
+		case len(asgTagBlockTags.keys) == 0 && len(asgTagsAttributeTags.keys) == 0:
 			r.emitIssue(runner, []string{}, config, resource.DefRange)
-		case len(asgTagBlockTags) > 0 && len(asgTagsAttributeTags) == 0:
-			tags := asgTagBlockTags
+		case len(asgTagBlockTags.keys) > 0 && len(asgTagsAttributeTags.keys) == 0:
+			tags := asgTagBlockTags.keys
 			location := tagBlockLocation
 			r.emitIssue(runner, tags, config, location)
-		case len(asgTagBlockTags) == 0 && len(asgTagsAttributeTags) > 0:
-			tags := asgTagsAttributeTags
+		case len(asgTagBlockTags.keys) == 0 && len(asgTagsAttributeTags.keys) > 0:
+			tags := asgTagsAttributeTags.keys
 			location := tagsAttributeLocation
 			r.emitIssue(runner, tags, config, location)
 		}
@@ -279,8 +289,8 @@ func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroups(runner tflint.Run
 }
 
 // checkAwsAutoScalingGroupsTag checks tag{} blocks on aws_autoscaling_group resources
-func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTag(runner tflint.Runner, config awsResourceTagsRuleConfig, resourceBlock *hclext.Block) ([]string, hcl.Range, error) {
-	tags := make([]string, 0)
+func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTag(runner tflint.Runner, config awsResourceTagsRuleConfig, resourceBlock *hclext.Block) (autoScalingGroupTags, hcl.Range, error) {
+	var tags autoScalingGroupTags
 
 	resources, err := runner.GetResourceContent("aws_autoscaling_group", &hclext.BodySchema{
 		Blocks: []hclext.BlockSchema{
@@ -309,8 +319,12 @@ func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTag(runner tflint.
 				return tags, hcl.Range{}, fmt.Errorf(`Did not find expected field "key" in aws_autoscaling_group "%s" starting at line %d`, resource.Labels[0], resource.DefRange.Start.Line)
 			}
 
-			err := runner.EvaluateExpr(attribute.Expr, func(key string) error {
-				tags = append(tags, key)
+			err := runner.EvaluateExpr(attribute.Expr, func(val cty.Value) error {
+				key, err := convert.Convert(val, cty.String)
+				if err != nil {
+					return err
+				}
+				tags.add(key)
 				return nil
 			}, nil)
 			if err != nil {
@@ -323,8 +337,8 @@ func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTag(runner tflint.
 }
 
 // checkAwsAutoScalingGroupsTag checks the tags attribute on aws_autoscaling_group resources
-func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTags(runner tflint.Runner, config awsResourceTagsRuleConfig, resourceBlock *hclext.Block) ([]string, hcl.Range, error) {
-	tags := make([]string, 0)
+func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTags(runner tflint.Runner, config awsResourceTagsRuleConfig, resourceBlock *hclext.Block) (autoScalingGroupTags, hcl.Range, error) {
+	var tags autoScalingGroupTags
 
 	resources, err := runner.GetResourceContent("aws_autoscaling_group", &hclext.BodySchema{
 		Attributes: []hclext.AttributeSchema{
@@ -347,12 +361,31 @@ func (r *AwsResourceMissingTagsRule) checkAwsAutoScalingGroupsTags(runner tflint
 				"value":               cty.String,
 				"propagate_at_launch": cty.Bool,
 			}))
-			err := runner.EvaluateExpr(attribute.Expr, func(asgTags []awsAutoscalingGroupTag) error {
-				for _, tag := range asgTags {
-					tags = append(tags, tag.Key)
+			err := runner.EvaluateExpr(attribute.Expr, func(val cty.Value) error {
+				// Convert here rather than with the WantType option, since values that are
+				// not wholly known are only passed to the callback when no type is requested.
+				asgTags, err := convert.Convert(val, wantType)
+				if err != nil {
+					return err
+				}
+				if asgTags.IsMarked() || !asgTags.IsKnown() {
+					tags.unknown = true
+					return nil
+				}
+				if asgTags.IsNull() {
+					return nil
+				}
+
+				for it := asgTags.ElementIterator(); it.Next(); {
+					_, tag := it.Element()
+					if tag.IsMarked() || !tag.IsKnown() || tag.IsNull() {
+						tags.unknown = true
+						continue
+					}
+					tags.add(tag.GetAttr("key"))
 				}
 				return nil
-			}, &tflint.EvaluateExprOption{WantType: &wantType})
+			}, nil)
 			if err != nil {
 				return tags, attribute.Expr.Range(), err
 			}
