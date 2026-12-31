@@ -536,6 +536,95 @@ rule "aws_resource_missing_tags" {
 			Expected: helper.Issues{},
 		},
 		{
+			Name: "AutoScaling Groups with unknown tag keys should be silently ignored",
+			Content: `variable "key" {
+  type = string
+}
+
+variable "tags" {
+  type = list(object({
+    key                 = string
+    value               = string
+    propagate_at_launch = bool
+  }))
+}
+
+resource "aws_autoscaling_group" "tag_block" {
+  tag {
+    key                 = var.key
+    value               = "value"
+    propagate_at_launch = true
+  }
+  tag {
+    key                 = "Name"
+    value               = "name"
+    propagate_at_launch = true
+  }
+}
+
+resource "aws_autoscaling_group" "tags_attribute" {
+  tags = var.tags
+}
+
+resource "aws_autoscaling_group" "tags_attribute_key" {
+  tags = [
+    {
+      key                 = var.key
+      value               = "value"
+      propagate_at_launch = true
+    }
+  ]
+}`,
+			Config: `
+rule "aws_resource_missing_tags" {
+  enabled = true
+  tags = ["Owner"]
+}`,
+			Expected: helper.Issues{},
+		},
+		{
+			Name: "AutoScaling Group tags with unknown values should work as long as each key is known",
+			Content: `variable "owner" {
+  type = string
+}
+
+resource "aws_autoscaling_group" "present" {
+  tags = [
+    {
+      key                 = "Owner"
+      value               = var.owner
+      propagate_at_launch = true
+    }
+  ]
+}
+
+resource "aws_autoscaling_group" "missing" {
+  tags = [
+    {
+      key                 = "Name"
+      value               = var.owner
+      propagate_at_launch = true
+    }
+  ]
+}`,
+			Config: `
+rule "aws_resource_missing_tags" {
+  enabled = true
+  tags = ["Owner"]
+}`,
+			Expected: helper.Issues{
+				{
+					Rule:    NewAwsResourceMissingTagsRule(),
+					Message: "The resource is missing the following tags: \"Owner\".",
+					Range: hcl.Range{
+						Filename: "module.tf",
+						Start:    hcl.Pos{Line: 16, Column: 10},
+						End:      hcl.Pos{Line: 22, Column: 4},
+					},
+				},
+			},
+		},
+		{
 			Name: "Resources are skipped when their provider's default tags are unknown",
 			Content: `variable "default_tags" {
   type = map(string)
